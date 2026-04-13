@@ -9,12 +9,20 @@ class StudentManager:
         self.root = root
         self.root.title("学生成绩管理系统")
         self.root.geometry("800x600")
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
         
         self.students = []
         self.scores = {}
         
         self.setup_ui()
         self.load_data()
+    
+    def on_closing(self):
+        self.students.clear()
+        self.scores.clear()
+        for widget in self.root.winfo_children():
+            widget.destroy()
+        self.root.destroy()
     
     def setup_ui(self):
         main_frame = ttk.Frame(self.root, padding="10")
@@ -86,12 +94,24 @@ class StudentManager:
             messagebox.showwarning("警告", "请先选择学生")
             return
         
+        if selection[0] >= len(self.students):
+            messagebox.showwarning("警告", "选择的学生无效，请刷新列表后重试")
+            self.update_listbox()
+            return
+        
         student_id = self.students[selection[0]]['id']
         
         try:
-            chinese = int(self.chinese_var.get())
-            math = int(self.math_var.get())
-            english = int(self.english_var.get())
+            chinese_str = self.chinese_var.get().strip()
+            math_str = self.math_var.get().strip()
+            english_str = self.english_var.get().strip()
+            
+            if not chinese_str or not math_str or not english_str:
+                raise ValueError("成绩不能为空")
+            
+            chinese = int(chinese_str)
+            math = int(math_str)
+            english = int(english_str)
             
             if not (0 <= chinese <= 100 and 0 <= math <= 100 and 0 <= english <= 100):
                 raise ValueError("成绩超出范围")
@@ -102,8 +122,8 @@ class StudentManager:
                 "english": english
             }
             self.status_label.config(text=f"已保存 {self.students[selection[0]]['name']} 的成绩")
-        except ValueError:
-            messagebox.showerror("错误", "成绩必须是 0-100 的整数")
+        except ValueError as e:
+            messagebox.showerror("错误", f"成绩输入无效：{str(e)}\n请输入 0-100 的整数")
     
     def calculate_average(self):
         if not self.scores:
@@ -114,7 +134,10 @@ class StudentManager:
         count = 0
         
         for student_id, score in self.scores.items():
-            avg = (score["chinese"] + score["math"] + score["english"]) / 3
+            subject_count = 3
+            if subject_count == 0:
+                continue
+            avg = (score["chinese"] + score["math"] + score["english"]) / subject_count
             total += avg
             count += 1
         
@@ -122,6 +145,8 @@ class StudentManager:
             class_average = total / count
             messagebox.showinfo("平均分", f"班级平均分：{class_average:.2f}")
             self.status_label.config(text=f"计算完成，班级平均分：{class_average:.2f}")
+        else:
+            messagebox.showinfo("提示", "暂无有效成绩数据")
     
     def export_report(self):
         if not self.students:
@@ -141,11 +166,16 @@ class StudentManager:
                 "scores": self.scores
             }
             
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(report, f, ensure_ascii=False, indent=2)
-            
-            self.status_label.config(text=f"报告已导出到：{file_path}")
-            messagebox.showinfo("成功", "报告导出成功！")
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(report, f, ensure_ascii=False, indent=2)
+                
+                self.status_label.config(text=f"报告已导出到：{file_path}")
+                messagebox.showinfo("成功", "报告导出成功！")
+            except PermissionError:
+                messagebox.showerror("错误", "文件写入被拒绝，请检查权限或选择其他位置")
+            except IOError as e:
+                messagebox.showerror("错误", f"文件写入失败：{str(e)}")
     
     def clear_all(self):
         if messagebox.askyesno("确认", "确定要清空所有数据吗？"):
