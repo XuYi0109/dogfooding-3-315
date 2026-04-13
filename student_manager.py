@@ -1,6 +1,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import json
+import gc
 from datetime import datetime
 
 
@@ -18,10 +19,12 @@ class StudentManager:
         self.load_data()
     
     def on_closing(self):
-        self.students.clear()
+        del self.students[:]
         self.scores.clear()
+        self.student_listbox.delete(0, tk.END)
         for widget in self.root.winfo_children():
             widget.destroy()
+        gc.collect()
         self.root.destroy()
     
     def setup_ui(self):
@@ -179,12 +182,13 @@ class StudentManager:
     
     def clear_all(self):
         if messagebox.askyesno("确认", "确定要清空所有数据吗？"):
-            self.students = []
-            self.scores = {}
+            del self.students[:]
+            self.scores.clear()
             self.update_listbox()
             self.chinese_var.set("")
             self.math_var.set("")
             self.english_var.set("")
+            gc.collect()
             self.status_label.config(text="数据已清空")
     
     def load_data(self):

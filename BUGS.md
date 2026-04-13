@@ -133,23 +133,47 @@ except IOError as e:
 ### BUG-005: 内存泄漏（深度 BUG）
 
 **问题描述**：
-tkinter GUI 应用程序在关闭窗口时没有正确释放资源。
+tkinter GUI 应用程序在关闭窗口和清空数据时没有正确释放资源，导致潜在的内存泄漏。
 
 **根本原因**：
-Tkinter 应用常见内存泄漏原因：
-1. 窗口关闭时，Python 对象引用未断开
-2. Tk 控件没有显式销毁
-3. protocol "WM_DELETE_WINDOW" 未注册，直接使用默认的关闭行为
+1. 使用 `self.students = []` 重新赋值会创建新列表对象，原列表对象可能仍被引用而无法被回收
+2. 字典同样使用重新赋值 `self.scores = {}`，存在相同问题
+3. 未显式调用垃圾回收，Python 的 GC 可能不会立即执行
+4. Listbox 中的项目引用未显式断开
+5. 窗口关闭时，没有强制执行垃圾回收循环
 
-**修复方案** (StudentManager 类, 第 12 行, 第 20-25 行):
-1. 在 `__init__` 中注册窗口关闭协议：
-   ```python
-   self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
-   ```
-2. 实现 `on_closing` 方法：
-   - 清空数据列表和字典
-   - 遍历并销毁所有子控件
-   - 最后销毁主窗口
+**修复方案**：
+
+**1. 导入 gc 模块** (第 4 行):
+```python
+import gc
+```
+
+**2. on_closing 方法正确实现** (第 21-28 行):
+```python
+def on_closing(self):
+    del self.students[:]       # 清空原列表，而非创建新列表
+    self.scores.clear()        # 清空原字典
+    self.student_listbox.delete(0, tk.END)  # 先清空 listbox
+    for widget in self.root.winfo_children():
+        widget.destroy()
+    gc.collect()               # 显式调用垃圾回收
+    self.root.destroy()
+```
+
+**3. clear_all 方法修复** (第 185-191 行):
+```python
+del self.students[:]       # ✅ 原地修改列表，不改变引用
+self.scores.clear()        # ✅ 清空字典内容
+# ❌ 错误做法：self.students = [] / self.scores = {}
+gc.collect()               # 每次清空后强制执行垃圾回收
+```
+
+**关键要点**：
+- `del list[:]` 清空原有列表的**所有元素**但**保留原列表对象引用**
+- `dict.clear()` 清空原有字典内容但保留原字典对象
+- 重新赋值 `= []` 或 `= {}` 会创建**新对象**，旧对象如果被其他地方引用就无法释放
+- `gc.collect()` 强制执行完整的垃圾回收周期
 
 ---
 
