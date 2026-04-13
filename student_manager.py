@@ -2,6 +2,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import json
 from datetime import datetime
+import os
+import gc
 
 
 class StudentManager:
@@ -15,6 +17,8 @@ class StudentManager:
         
         self.setup_ui()
         self.load_data()
+        
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
     
     def setup_ui(self):
         main_frame = ttk.Frame(self.root, padding="10")
@@ -68,6 +72,11 @@ class StudentManager:
             messagebox.showwarning("警告", "姓名和学号不能为空")
             return
         
+        for student in self.students:
+            if student['id'] == student_id:
+                messagebox.showwarning("警告", f"学号 {student_id} 已存在")
+                return
+        
         student = {"name": name, "id": student_id, "date": datetime.now().strftime("%Y-%m-%d")}
         self.students.append(student)
         self.update_listbox()
@@ -86,24 +95,52 @@ class StudentManager:
             messagebox.showwarning("警告", "请先选择学生")
             return
         
-        student_id = self.students[selection[0]]['id']
+        index = selection[0]
+        if index < 0 or index >= len(self.students):
+            messagebox.showerror("错误", "选择的学生索引无效")
+            return
+        
+        student_id = self.students[index]['id']
         
         try:
-            chinese = int(self.chinese_var.get())
-            math = int(self.math_var.get())
-            english = int(self.english_var.get())
+            chinese_str = self.chinese_var.get().strip()
+            math_str = self.math_var.get().strip()
+            english_str = self.english_var.get().strip()
+            
+            if not chinese_str:
+                raise ValueError("语文成绩不能为空")
+            if not math_str:
+                raise ValueError("数学成绩不能为空")
+            if not english_str:
+                raise ValueError("英语成绩不能为空")
+            
+            try:
+                chinese = float(chinese_str)
+            except ValueError:
+                raise ValueError(f"语文成绩 '{chinese_str}' 不是有效的数字")
+            
+            try:
+                math = float(math_str)
+            except ValueError:
+                raise ValueError(f"数学成绩 '{math_str}' 不是有效的数字")
+            
+            try:
+                english = float(english_str)
+            except ValueError:
+                raise ValueError(f"英语成绩 '{english_str}' 不是有效的数字")
             
             if not (0 <= chinese <= 100 and 0 <= math <= 100 and 0 <= english <= 100):
-                raise ValueError("成绩超出范围")
+                raise ValueError("成绩必须在 0-100 范围内")
             
             self.scores[student_id] = {
                 "chinese": chinese,
                 "math": math,
                 "english": english
             }
-            self.status_label.config(text=f"已保存 {self.students[selection[0]]['name']} 的成绩")
-        except ValueError:
-            messagebox.showerror("错误", "成绩必须是 0-100 的整数")
+            self.status_label.config(text=f"已保存 {self.students[index]['name']} 的成绩")
+            messagebox.showinfo("成功", "成绩保存成功！")
+        except ValueError as e:
+            messagebox.showerror("错误", f"成绩输入错误：{str(e)}")
     
     def calculate_average(self):
         if not self.scores:
@@ -114,14 +151,19 @@ class StudentManager:
         count = 0
         
         for student_id, score in self.scores.items():
+            if "chinese" not in score or "math" not in score or "english" not in score:
+                continue
             avg = (score["chinese"] + score["math"] + score["english"]) / 3
             total += avg
             count += 1
         
-        if count > 0:
-            class_average = total / count
-            messagebox.showinfo("平均分", f"班级平均分：{class_average:.2f}")
-            self.status_label.config(text=f"计算完成，班级平均分：{class_average:.2f}")
+        if count == 0:
+            messagebox.showinfo("提示", "没有有效的成绩数据用于计算平均分")
+            return
+        
+        class_average = total / count
+        messagebox.showinfo("平均分", f"班级平均分：{class_average:.2f}")
+        self.status_label.config(text=f"计算完成，班级平均分：{class_average:.2f}")
     
     def export_report(self):
         if not self.students:
@@ -141,16 +183,25 @@ class StudentManager:
                 "scores": self.scores
             }
             
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(report, f, ensure_ascii=False, indent=2)
-            
-            self.status_label.config(text=f"报告已导出到：{file_path}")
-            messagebox.showinfo("成功", "报告导出成功！")
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(report, f, ensure_ascii=False, indent=2)
+                
+                self.status_label.config(text=f"报告已导出到：{file_path}")
+                messagebox.showinfo("成功", "报告导出成功！")
+            except PermissionError as e:
+                messagebox.showerror("权限错误", f"没有权限写入文件：{str(e)}\n请检查文件是否被占用或您是否有写入权限")
+            except IOError as e:
+                messagebox.showerror("IO错误", f"文件写入失败：{str(e)}\n请检查磁盘空间或文件路径")
+            except Exception as e:
+                messagebox.showerror("错误", f"导出报告时发生错误：{str(e)}")
     
     def clear_all(self):
         if messagebox.askyesno("确认", "确定要清空所有数据吗？"):
-            self.students = []
-            self.scores = {}
+            # BUG-005 修复: 使用 del 删除列表元素、clear() 清空字典、gc.collect() 强制垃圾回收
+            del self.students[:]
+            self.scores.clear()
+            gc.collect()
             self.update_listbox()
             self.chinese_var.set("")
             self.math_var.set("")
@@ -172,6 +223,11 @@ class StudentManager:
             "2024003": {"chinese": 76, "math": 85, "english": 89}
         }
         self.status_label.config(text="已加载示例数据")
+    
+    def on_closing(self):
+        if messagebox.askokcancel("退出", "确定要退出程序吗？"):
+            self.clear_all()
+            self.root.destroy()
 
 
 def main():
