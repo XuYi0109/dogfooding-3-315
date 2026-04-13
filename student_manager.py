@@ -2,6 +2,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import json
 from datetime import datetime
+import gc
 
 
 class StudentManager:
@@ -15,6 +16,15 @@ class StudentManager:
         
         self.setup_ui()
         self.load_data()
+        
+        self.root.protocol("WM_DELETE_WINDOW", self.on_closing)
+    
+    def on_closing(self):
+        del self.students[:]
+        self.scores.clear()
+        gc.collect()
+        self.student_listbox.delete(0, tk.END)
+        self.root.destroy()
     
     def setup_ui(self):
         main_frame = ttk.Frame(self.root, padding="10")
@@ -55,7 +65,8 @@ class StudentManager:
         
         ttk.Button(btn_frame, text="计算平均分", command=self.calculate_average).grid(row=0, column=0, padx=5)
         ttk.Button(btn_frame, text="导出报告", command=self.export_report).grid(row=0, column=1, padx=5)
-        ttk.Button(btn_frame, text="清空数据", command=self.clear_all).grid(row=0, column=2, padx=5)
+        ttk.Button(btn_frame, text="删除学生", command=self.delete_student).grid(row=0, column=2, padx=5)
+        ttk.Button(btn_frame, text="清空数据", command=self.clear_all).grid(row=0, column=3, padx=5)
         
         self.status_label = ttk.Label(main_frame, text="就绪", relief=tk.SUNKEN)
         self.status_label.grid(row=4, column=0, columnspan=5, sticky=(tk.W, tk.E), pady=5)
@@ -86,24 +97,64 @@ class StudentManager:
             messagebox.showwarning("警告", "请先选择学生")
             return
         
-        student_id = self.students[selection[0]]['id']
+        index = selection[0]
+        if index >= len(self.students):
+            messagebox.showerror("错误", "学生列表已更新，请重新选择")
+            return
+        
+        student_id = self.students[index]['id']
         
         try:
-            chinese = int(self.chinese_var.get())
-            math = int(self.math_var.get())
-            english = int(self.english_var.get())
+            chinese_str = self.chinese_var.get().strip()
+            math_str = self.math_var.get().strip()
+            english_str = self.english_var.get().strip()
             
-            if not (0 <= chinese <= 100 and 0 <= math <= 100 and 0 <= english <= 100):
-                raise ValueError("成绩超出范围")
+            if not chinese_str:
+                messagebox.showerror("错误", "请输入语文成绩")
+                return
+            if not math_str:
+                messagebox.showerror("错误", "请输入数学成绩")
+                return
+            if not english_str:
+                messagebox.showerror("错误", "请输入英语成绩")
+                return
+            
+            try:
+                chinese = float(chinese_str)
+            except ValueError:
+                messagebox.showerror("错误", f"语文成绩格式错误：'{chinese_str}' 不是有效的数字")
+                return
+            
+            try:
+                math = float(math_str)
+            except ValueError:
+                messagebox.showerror("错误", f"数学成绩格式错误：'{math_str}' 不是有效的数字")
+                return
+            
+            try:
+                english = float(english_str)
+            except ValueError:
+                messagebox.showerror("错误", f"英语成绩格式错误：'{english_str}' 不是有效的数字")
+                return
+            
+            if not (0 <= chinese <= 100):
+                messagebox.showerror("错误", f"语文成绩超出范围：{chinese}，必须在 0-100 之间")
+                return
+            if not (0 <= math <= 100):
+                messagebox.showerror("错误", f"数学成绩超出范围：{math}，必须在 0-100 之间")
+                return
+            if not (0 <= english <= 100):
+                messagebox.showerror("错误", f"英语成绩超出范围：{english}，必须在 0-100 之间")
+                return
             
             self.scores[student_id] = {
                 "chinese": chinese,
                 "math": math,
                 "english": english
             }
-            self.status_label.config(text=f"已保存 {self.students[selection[0]]['name']} 的成绩")
-        except ValueError:
-            messagebox.showerror("错误", "成绩必须是 0-100 的整数")
+            self.status_label.config(text=f"已保存 {self.students[index]['name']} 的成绩")
+        except Exception as e:
+            messagebox.showerror("错误", f"保存成绩时发生未知错误：{str(e)}")
     
     def calculate_average(self):
         if not self.scores:
@@ -114,6 +165,10 @@ class StudentManager:
         count = 0
         
         for student_id, score in self.scores.items():
+            if not score or len(score) == 0:
+                continue
+            if "chinese" not in score or "math" not in score or "english" not in score:
+                continue
             avg = (score["chinese"] + score["math"] + score["english"]) / 3
             total += avg
             count += 1
@@ -122,6 +177,8 @@ class StudentManager:
             class_average = total / count
             messagebox.showinfo("平均分", f"班级平均分：{class_average:.2f}")
             self.status_label.config(text=f"计算完成，班级平均分：{class_average:.2f}")
+        else:
+            messagebox.showinfo("提示", "没有有效的成绩数据")
     
     def export_report(self):
         if not self.students:
@@ -141,16 +198,46 @@ class StudentManager:
                 "scores": self.scores
             }
             
-            with open(file_path, 'w', encoding='utf-8') as f:
-                json.dump(report, f, ensure_ascii=False, indent=2)
-            
-            self.status_label.config(text=f"报告已导出到：{file_path}")
-            messagebox.showinfo("成功", "报告导出成功！")
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    json.dump(report, f, ensure_ascii=False, indent=2)
+                self.status_label.config(text=f"报告已导出到：{file_path}")
+                messagebox.showinfo("成功", "报告导出成功！")
+            except PermissionError:
+                messagebox.showerror("错误", "没有写入权限，请选择其他位置或以管理员身份运行")
+            except IOError as e:
+                messagebox.showerror("错误", f"文件写入失败：{str(e)}")
+            except Exception as e:
+                messagebox.showerror("错误", f"导出失败：{str(e)}")
+    
+    def delete_student(self):
+        selection = self.student_listbox.curselection()
+        if not selection:
+            messagebox.showwarning("警告", "请先选择要删除的学生")
+            return
+        
+        index = selection[0]
+        if index >= len(self.students):
+            messagebox.showerror("错误", "学生列表已更新，请重新选择")
+            return
+        
+        student = self.students[index]
+        if messagebox.askyesno("确认", f"确定要删除学生 {student['name']} 吗？"):
+            student_id = student['id']
+            self.students.pop(index)
+            if student_id in self.scores:
+                del self.scores[student_id]
+            self.update_listbox()
+            self.chinese_var.set("")
+            self.math_var.set("")
+            self.english_var.set("")
+            self.status_label.config(text=f"已删除学生：{student['name']}")
     
     def clear_all(self):
         if messagebox.askyesno("确认", "确定要清空所有数据吗？"):
-            self.students = []
-            self.scores = {}
+            del self.students[:]
+            self.scores.clear()
+            gc.collect()
             self.update_listbox()
             self.chinese_var.set("")
             self.math_var.set("")
